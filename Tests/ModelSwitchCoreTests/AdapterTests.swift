@@ -175,6 +175,12 @@ final class AdapterTests: XCTestCase {
         let long = APIError.from(status: 500, data: Data(String(repeating: "x", count: 300).utf8)).message
         XCTAssertEqual(long.count, 241)
     }
+
+    func testPathSegmentEncodeKeepsOneSegment() {
+        XCTAssertEqual(PathSegment.encode("beamster/GLM-5.3~2.4bpw"), "beamster%2FGLM-5.3~2.4bpw")
+        XCTAssertEqual(PathSegment.encode("qwen 3 space"), "qwen%203%20space")
+        XCTAssertEqual(PathSegment.encode("plain-id._-"), "plain-id._-")
+    }
 }
 
 enum MockData {
