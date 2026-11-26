@@ -18,6 +18,9 @@ public struct LMStudioAPI: ModelServerAPI {
         guard response.status == 200 else {
             throw APIError.from(status: response.status, data: response.body)
         }
+        if response.truncated {
+            throw APIError.decoding("LM Studio /api/v0/models response was truncated at the client size cap — this library is too large to list")
+        }
         guard let rows = response.object?["data"]?.arrayValues else {
             throw APIError.decoding("LM Studio /api/v0/models response has no data array")
         }
@@ -76,12 +79,15 @@ public struct LMStudioAPI: ModelServerAPI {
         return ServerHealth(up: response.status == 200)
     }
 
+    /// Anything we do not recognize stays `.loading`, never `.unknown`: the
+    /// engine's unload fast-path reports "already unloaded" for rows that are
+    /// neither loaded nor loading, so defaulting a transitional state to
+    /// unknown would claim a RAM-freeing success that never happened.
     static func state(from raw: String?) -> ModelState {
         switch raw?.lowercased() {
         case "loaded": return .ready
         case "not-loaded": return .unloaded
-        case "starting", "in-progress": return .loading
-        default: return .unknown
+        default: return .loading
         }
     }
 }

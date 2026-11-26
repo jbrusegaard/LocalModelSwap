@@ -31,6 +31,39 @@ final class FixturesTests: XCTestCase {
     }
 
     @MainActor
+    func testLMStudioFixtureSwitchUnloadsOthersThenLoads() async throws {
+        let config = Fixtures.makeConfig()
+        guard let server = Fixtures.makeServers(config: config).first(where: { $0.kind == .lmstudio }),
+              let provider = config.provider(id: "fixture-lmstudio") else {
+            throw APIError.server("fixture lmstudio provider missing")
+        }
+        let dir = try TempClaudeDir()
+        defer { dir.remove() }
+        try dir.writeSettings(TestConfig.settings(provider: provider, model: "placeholder-model"))
+        let request = SwitchRequest(
+            server: server,
+            modelID: Fixtures.lmstudioIdleModelID,
+            options: SwitchOptions(
+                pollInterval: .milliseconds(20),
+                unloadTimeout: .seconds(2),
+                loadTimeout: .seconds(5),
+                verifyTimeout: .seconds(2)
+            ),
+            paths: dir.paths
+        )
+        let outcome = await SwitchEngine().run(request) { _ in }
+        guard case .success(let success) = outcome else {
+            return XCTFail("expected success, got \(outcome)")
+        }
+        XCTAssertEqual(success.model.id, Fixtures.lmstudioIdleModelID)
+        // The engine's unload-others loop must have evicted the loaded model.
+        let rows = try await server.api.fetchModels()
+        XCTAssertEqual(rows.first { $0.id == Fixtures.lmstudioLoadedModelID }?.state, .unloaded)
+        let settings = try JSONValue.parse(try Data(contentsOf: dir.paths.settingsURL))
+        XCTAssertEqual(settings["env"]?["ANTHROPIC_MODEL"]?.stringValue, Fixtures.lmstudioIdleModelID)
+    }
+
+    @MainActor
     func testStrataFixtureSwitchToForeignModelFailsWithGuard() async throws {
         let (dir, server, _) = try strataSetup()
         defer { dir.remove() }
