@@ -23,6 +23,12 @@ public enum ServerDiscovery {
             return .omlx
         }
 
+        if let response = try? await client.get("/v1/status", timeout: timeout),
+           response.status == 200,
+           response.object?["service"]?.stringValue == "strata" {
+            return .strata
+        }
+
         if let response = try? await client.get("/api/v0/models", timeout: timeout),
            response.status == 200,
            response.object?["object"]?.stringValue == "list",
@@ -43,6 +49,7 @@ public enum ServerDiscovery {
             if port == 12345 { return .sushi }
             if port == 4200 { return .omlx }
             if port == 1234 { return .lmstudio }
+            if port == 8080 { return .strata }
         }
 
         return .unknown
@@ -64,6 +71,8 @@ public enum ServerDiscovery {
             return OMLXAPI(client: client)
         case .lmstudio:
             return LMStudioAPI(client: client)
+        case .strata:
+            return StrataAPI(client: client)
         case .unknown:
             return UnreachableAPI(base: client.base, reason: "Cannot tell sushi from oMLX at \(client.base)")
         }

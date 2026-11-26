@@ -4,6 +4,7 @@ public enum ServerKind: String, Sendable, Equatable, CaseIterable {
     case sushi
     case omlx
     case lmstudio
+    case strata
     case unknown
 
     public var label: String {
@@ -11,6 +12,7 @@ public enum ServerKind: String, Sendable, Equatable, CaseIterable {
         case .sushi: return "sushi"
         case .omlx: return "oMLX"
         case .lmstudio: return "LM Studio"
+        case .strata: return "Strata"
         case .unknown: return "unknown"
         }
     }
