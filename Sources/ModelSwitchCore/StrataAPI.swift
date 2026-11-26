@@ -70,6 +70,11 @@ public struct StrataAPI: ModelServerAPI {
         return ServerHealth(up: response.status == 200)
     }
 
+    public func resolveHint() async -> String? {
+        guard let row = try? await fetchModels().first else { return nil }
+        return Self.guardMessage(resident: row.id)
+    }
+
     static func guardMessage(resident: String) -> String {
         "Strata serves only the model it was launched with (\(resident)). Switch models in Strata's app or Terminal, or put Strata behind llama-swap."
     }

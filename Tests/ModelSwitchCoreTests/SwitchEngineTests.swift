@@ -229,4 +229,67 @@ final class SwitchEngineTests: XCTestCase {
         guard case .cancelled = outcome else { return XCTFail("expected cancelled, got \(outcome)") }
         XCTAssertEqual(try String(contentsOf: dir.paths.settingsURL, encoding: .utf8), original)
     }
+
+    func testResolveFailureAppendsServerHint() async throws {
+        let dir = try TempClaudeDir()
+        defer { dir.remove() }
+        let provider = provider()
+        let api = HintedAPI(rows: [ServerModel(id: "resident-a", loaded: true, state: .ready)])
+        let server = TestConfig.server(provider: provider, api: api)
+        let request = SwitchRequest(
+            server: server,
+            modelID: "other",
+            options: SwitchOptions(
+                pollInterval: .milliseconds(20),
+                unloadTimeout: .seconds(2),
+                loadTimeout: .seconds(5),
+                verifyTimeout: .seconds(2)
+            ),
+            paths: dir.paths
+        )
+        let outcome = await SwitchEngine().run(request) { _ in }
+        guard case .failed(let failure) = outcome else {
+            return XCTFail("expected failure, got \(outcome)")
+        }
+        XCTAssertTrue(failure.message.contains("not found"), failure.message)
+        XCTAssertTrue(failure.message.contains("try llama-swap"), failure.message)
+    }
+
+    func testResolveFailureWithoutHintUnchanged() async throws {
+        let dir = try TempClaudeDir()
+        defer { dir.remove() }
+        let provider = provider()
+        let api = FakeServerAPI(models: [a, b, c, d])
+        let server = TestConfig.server(provider: provider, api: api)
+        let request = SwitchRequest(
+            server: server,
+            modelID: "zzz-no-match",
+            options: SwitchOptions(
+                pollInterval: .milliseconds(20),
+                unloadTimeout: .seconds(2),
+                loadTimeout: .seconds(5),
+                verifyTimeout: .seconds(2)
+            ),
+            paths: dir.paths
+        )
+        let outcome = await SwitchEngine().run(request) { _ in }
+        guard case .failed(let failure) = outcome else {
+            return XCTFail("expected failure, got \(outcome)")
+        }
+        XCTAssertTrue(failure.message.hasSuffix("available: A, B, C, D"), failure.message)
+        XCTAssertFalse(failure.message.contains("—"), failure.message)
+    }
+}
+
+fileprivate final class HintedAPI: ModelServerAPI, @unchecked Sendable {
+    let base = "http://hinted"
+    private let rows: [ServerModel]
+
+    init(rows: [ServerModel]) { self.rows = rows }
+
+    func fetchModels() async throws -> [ServerModel] { rows }
+    func load(_ id: String) async throws {}
+    func unload(_ id: String) async throws {}
+    func health() async throws -> ServerHealth { ServerHealth(up: true) }
+    func resolveHint() async -> String? { "try llama-swap" }
 }

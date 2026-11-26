@@ -117,6 +117,18 @@ final class StrataAdapterTests: XCTestCase {
         }
     }
 
+    func testResolveHintNamesResidentModel() async throws {
+        let api = strataClient { _ in (200, self.statusBody(model: "strata-qwen", loaded: false)) }
+        let hint = await api.resolveHint()
+        XCTAssertTrue(hint?.contains("strata-qwen") == true, hint ?? "nil")
+        XCTAssertTrue(hint?.contains("llama-swap") == true, hint ?? "nil")
+
+        MockTransport.shared.reset()
+        let down = strataClient { _ in (500, Data()) }
+        let noHint = await down.resolveHint()
+        XCTAssertNil(noHint)
+    }
+
     func testDetectKindFindsStrataEvenWhenCold() async {
         MockTransport.shared.set { request in
             switch request.url?.path {

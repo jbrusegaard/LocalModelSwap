@@ -102,6 +102,13 @@ public protocol ModelServerAPI: Sendable {
     func load(_ id: String) async throws
     func unload(_ id: String) async throws
     func health() async throws -> ServerHealth
+    /// Extra sentence appended to a "model not found" switch/unload failure,
+    /// when this server's nature explains the miss (see StrataAPI).
+    func resolveHint() async -> String?
+}
+
+public extension ModelServerAPI {
+    func resolveHint() async -> String? { nil }
 }
 
 public struct InferenceServer: Identifiable, Sendable {
