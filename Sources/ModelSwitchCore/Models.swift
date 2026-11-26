@@ -3,12 +3,14 @@ import Foundation
 public enum ServerKind: String, Sendable, Equatable, CaseIterable {
     case sushi
     case omlx
+    case lmstudio
     case unknown
 
     public var label: String {
         switch self {
         case .sushi: return "sushi"
         case .omlx: return "oMLX"
+        case .lmstudio: return "LM Studio"
         case .unknown: return "unknown"
         }
     }
