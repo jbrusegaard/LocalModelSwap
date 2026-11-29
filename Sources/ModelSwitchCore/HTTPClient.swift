@@ -3,6 +3,15 @@ import Foundation
 public struct HTTPResponse: Sendable, Equatable {
     public let status: Int
     public let body: Data
+    /// True when the body was cut at the client's size cap — callers that
+    /// parse JSON must not blame the server's shape for the resulting failure.
+    public let truncated: Bool
+
+    public init(status: Int, body: Data, truncated: Bool = false) {
+        self.status = status
+        self.body = body
+        self.truncated = truncated
+    }
 
     public var object: JSONValue? {
         try? JSONValue.parse(body)
@@ -15,13 +24,15 @@ public struct HTTPResponse: Sendable, Equatable {
 public final class HTTPClient: @unchecked Sendable {
     public let base: String
     public let token: String
+    public let maxResponseBytes: Int
     private let session: URLSession
 
-    public init(base: String, token: String, session: URLSession? = nil) {
+    public init(base: String, token: String, session: URLSession? = nil, maxResponseBytes: Int = 1_048_576) {
         var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         self.base = trimmed
         self.token = token
+        self.maxResponseBytes = maxResponseBytes
         if let session {
             self.session = session
         } else {
@@ -67,8 +78,9 @@ public final class HTTPClient: @unchecked Sendable {
             guard let http = response as? HTTPURLResponse else {
                 throw APIError.transport("Non-HTTP response from \(url.absoluteString)")
             }
-            let capped = data.count > 1_048_576 ? Data(data.prefix(1_048_576)) : data
-            return HTTPResponse(status: http.statusCode, body: capped)
+            let overCap = data.count > maxResponseBytes
+            let body = overCap ? Data(data.prefix(maxResponseBytes)) : data
+            return HTTPResponse(status: http.statusCode, body: body, truncated: overCap)
         } catch let error as APIError {
             throw error
         } catch let error as URLError {

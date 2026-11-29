@@ -13,6 +13,9 @@ public enum Fixtures {
         "Qwen3.8-Flash-Next-oQ4e-mtp",
         "gemma-4-26B-A4B-it-oQ4e-mtp",
     ]
+    public static let strataModelID = "Qwen3.8-Flash-Next-IQ2_XS"
+    public static let lmstudioLoadedModelID = "lmstudio-community/llama-3.2-3b"
+    public static let lmstudioIdleModelID = "lmstudio-community/gemma-3-4b"
 
     public static func prepare() throws -> AppPaths {
         let support = FileManager.default.homeDirectoryForCurrentUser
@@ -61,6 +64,24 @@ public enum Fixtures {
                     defaultContextTokens: "262144",
                     manualModels: omlxModelIDs
                 ),
+                ProviderConfiguration(
+                    id: "fixture-strata",
+                    name: "strata",
+                    baseURL: "http://fixture.local:8080",
+                    apiKey: "fixture-strata-key",
+                    timeoutMs: "600000",
+                    defaultContextTokens: "262144",
+                    manualModels: [strataModelID]
+                ),
+                ProviderConfiguration(
+                    id: "fixture-lmstudio",
+                    name: "lmstudio",
+                    baseURL: "http://fixture.local:1234",
+                    apiKey: "fixture-lmstudio-key",
+                    timeoutMs: "600000",
+                    defaultContextTokens: "262144",
+                    manualModels: []
+                ),
             ],
             path: AppPaths.defaultConfigURL()
         )
@@ -94,12 +115,16 @@ public enum Fixtures {
         let apiByBase: [String: any ModelServerAPI] = [
             "http://fixture.local:12345": SushiFixtureAPI(),
             "http://fixture.local:4200": OMLXFixtureAPI(),
+            "http://fixture.local:8080": StrataFixtureAPI(),
+            "http://fixture.local:1234": LMStudioFixtureAPI(),
         ]
         return config.sortedProviders.map { provider in
             let kind: ServerKind
             switch provider.normalizedBaseURL {
             case "http://fixture.local:12345": kind = .sushi
             case "http://fixture.local:4200": kind = .omlx
+            case "http://fixture.local:8080": kind = .strata
+            case "http://fixture.local:1234": kind = .lmstudio
             default: kind = .unknown
             }
             return InferenceServer(
@@ -152,6 +177,97 @@ final class SushiFixtureAPI: ModelServerAPI, @unchecked Sendable {
 
     func unload(_ id: String) async throws {
         _ = locked { loaded.remove(id) }
+    }
+
+    func health() async throws -> ServerHealth {
+        ServerHealth(up: true)
+    }
+}
+
+/// Mirrors bare Strata: exactly one resident model, and any other id is
+/// refused with the same guard the real adapter raises before POSTing.
+final class StrataFixtureAPI: ModelServerAPI, @unchecked Sendable {
+    let base = "http://fixture.local:8080"
+    private let lock = NSLock()
+    private var loaded = false
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    func fetchModels() async throws -> [ServerModel] {
+        let isLoaded = locked { loaded }
+        return [ServerModel(
+            id: Fixtures.strataModelID,
+            loaded: isLoaded,
+            state: isLoaded ? .ready : .unloaded,
+            contextLength: 131_072
+        )]
+    }
+
+    func load(_ id: String) async throws {
+        guard id == Fixtures.strataModelID else {
+            throw APIError.server(StrataAPI.guardMessage(resident: Fixtures.strataModelID))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        locked { loaded = true }
+    }
+
+    func unload(_ id: String) async throws {
+        guard id == Fixtures.strataModelID else {
+            throw APIError.server(StrataAPI.guardMessage(resident: Fixtures.strataModelID))
+        }
+        locked { loaded = false }
+    }
+
+    func resolveHint() async -> String? {
+        StrataAPI.guardMessage(resident: Fixtures.strataModelID)
+    }
+
+    func health() async throws -> ServerHealth {
+        ServerHealth(up: true)
+    }
+}
+
+/// Mirrors LM Studio's parsed v0 catalog. The server ALSO has
+/// `vendor/embed-me` (type embedding), but LMStudioAPI drops non-llm rows at
+/// parse time — the fake returns the already-filtered view, which is what the
+/// real scan produces over HTTP (embedding filtering is pinned in
+/// LMStudioAdapterTests).
+final class LMStudioFixtureAPI: ModelServerAPI, @unchecked Sendable {
+    let base = "http://fixture.local:1234"
+    private let ids = [Fixtures.lmstudioLoadedModelID, Fixtures.lmstudioIdleModelID]
+    private let lock = NSLock()
+    private var loadedSet: Set<String> = [Fixtures.lmstudioLoadedModelID]
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    func fetchModels() async throws -> [ServerModel] {
+        let current = locked { loadedSet }
+        return ids.map { id in
+            let isLoaded = current.contains(id)
+            return ServerModel(
+                id: id,
+                loaded: isLoaded,
+                state: isLoaded ? .ready : .unloaded,
+                contextLength: id == Fixtures.lmstudioLoadedModelID ? 8192 : 32_768
+            )
+        }
+    }
+
+    func load(_ id: String) async throws {
+        try await Task.sleep(for: .milliseconds(200))
+        _ = locked { loadedSet.insert(id) }
+    }
+
+    func unload(_ id: String) async throws {
+        _ = locked { loadedSet.remove(id) }
     }
 
     func health() async throws -> ServerHealth {

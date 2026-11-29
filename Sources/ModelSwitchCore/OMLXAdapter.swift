@@ -68,7 +68,6 @@ public struct OMLXAPI: ModelServerAPI {
     /// Percent-escape a whole model id for a path segment. `/` is NOT allowed
     /// unescaped here even though it is in `urlPathAllowed`.
     static func pathEscaped(_ id: String) -> String {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        PathSegment.encode(id)
     }
 }

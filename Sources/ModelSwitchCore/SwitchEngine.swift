@@ -146,7 +146,18 @@ public struct SwitchEngine {
         do {
             emit(.resolving, nil, "resolving \(request.modelID)")
             let models = try await request.server.api.fetchModels()
-            let target = try Self.resolve(models: models, requested: request.modelID)
+            let target: ServerModel
+            do {
+                target = try Self.resolve(models: models, requested: request.modelID)
+            } catch {
+                let message = Self.describe(error)
+                if message.contains("not found") {
+                    throw APIError.server(
+                        Self.augment(message, hint: await request.server.api.resolveHint())
+                    )
+                }
+                throw error
+            }
 
             if !request.options.keepOthers {
                 for row in models where row.loaded && row.id != target.id {
@@ -258,7 +269,10 @@ public struct SwitchEngine {
             emit(.resolving, modelID, "checking current state")
             let models = try await server.api.fetchModels()
             guard let row = models.first(where: { $0.id == modelID }) else {
-                return fail("unload: model '\(modelID)' not found on \(server.name)")
+                return fail(Self.augment(
+                    "unload: model '\(modelID)' not found on \(server.name)",
+                    hint: await server.api.resolveHint()
+                ))
             }
             if !row.loaded && row.state != .loading {
                 return .unloaded(
@@ -328,6 +342,13 @@ public struct SwitchEngine {
     static func isAlreadyUnloaded(_ error: Error) -> Bool {
         let message = (error as? APIError)?.message ?? error.localizedDescription
         return message.lowercased().contains("not loaded")
+    }
+
+    /// Appends a server-supplied hint to a failure message, separated by an
+    /// em dash — only ever called on "not found" paths, never on ambiguous.
+    static func augment(_ message: String, hint: String?) -> String {
+        guard let hint, !hint.isEmpty else { return message }
+        return "\(message) — \(hint)"
     }
 
     static func describe(_ error: Error) -> String {
