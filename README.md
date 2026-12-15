@@ -5,9 +5,10 @@ app for the whole loop: pick a model on your local inference server, load it,
 unload the ones that were in the way, and write the result into Claude Code's
 settings — then restart Claude Code on the new model.
 
-It targets self-hosted model servers on your LAN — **sushi** and **oMLX** are
-supported natively, auto-detected by their endpoints — and is the successor to
-juggling `cps`, `curl` and hand-edited JSON every time you want to swap models.
+It targets self-hosted model servers on your LAN — **sushi**, **oMLX**,
+**LM Studio** and **Strata** are supported natively, auto-detected by their
+endpoints — and is the successor to juggling `cps`, `curl` and hand-edited
+JSON every time you want to swap models.
 
 ## Features
 
@@ -15,11 +16,18 @@ juggling `cps`, `curl` and hand-edited JSON every time you want to swap models.
   timeout and default context window. Models are not baked into providers — the
   same server can serve any number of models.
 - **Models are scanned or added manually.** Model lists come live from the
-  server's `/v1/models` (sushi) or `/v1/models/status` (oMLX); anything the
-  server doesn't list can be added by hand. Each model can carry its own
-  context-window override.
+  server (sushi `/v1/models`, oMLX `/v1/models/status`, LM Studio
+  `/api/v0/models`, Strata `/v1/status`); anything the server doesn't list can
+  be added by hand. Each model can carry its own context-window override.
 - **Server kind is auto-detected.** LocalModelSwap probes the endpoints and
-  picks the sushi or oMLX adapter for you — no "provider type" dropdown.
+  picks the right adapter for you — falling back to port conventions
+  (sushi `:12345`, oMLX `:4200`, LM Studio `:1234`, Strata `:8080`) — no
+  "provider type" dropdown.
+- **LM Studio** — scans the full catalog (chat models only), loads and unloads
+  per model.
+- **Strata** — drives the model its server instance was launched with; picking
+  a different model explains why (Strata runs one resident model; use Strata's
+  app to switch, or put it behind llama-swap for switching over HTTP).
 - **The switch flow is safe.** Pick a model → other loaded models are unloaded
   one at a time → the pick is loaded and verified → `~/.claude/settings.json`
   is rewritten atomically (with a timestamped backup) → Claude Code restarts on
@@ -37,6 +45,16 @@ juggling `cps`, `curl` and hand-edited JSON every time you want to swap models.
   never modified.
 - **Keys stay private.** API tokens are masked in the UI and never logged.
 
+### Verified vs. best-effort
+
+sushi and oMLX are field-verified against real LAN servers. The LM Studio and
+Strata adapters are written against those projects' current source and
+documentation and are covered by the same unit + fixture test machinery
+(`make fixture` demos all four engines offline) — but they have not yet been
+exercised against a live install. If an endpoint moved between their versions
+and ours, a scan failure will say so; please open an issue with your server
+version.
+
 ## Requirements
 
 | | |
@@ -44,7 +62,7 @@ juggling `cps`, `curl` and hand-edited JSON every time you want to swap models.
 | macOS | 14 (Sonoma) or later |
 | Build | Xcode Command Line Tools (Swift 6) — `xcode-select --install` |
 | Tests | A full Xcode install (used only by `make test`, for XCTest) |
-| Server | A reachable sushi (`:12345`) or oMLX (`:4200`) instance, or any provider you point it at |
+| Server | A reachable sushi (`:12345`), oMLX (`:4200`), LM Studio (`:1234`) or Strata (`:8080`) instance |
 
 ## Setup
 
