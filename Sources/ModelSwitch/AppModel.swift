@@ -293,75 +293,24 @@ final class AppModel {
         }
 
         let imported = (try? ProvidersJSONImporter.read(from: paths.providersURL)) ?? []
-        var providers: [ProviderConfiguration] = []
-        var usedNames = Set<String>()
-        var newKinds: [String: ServerKind] = [:]
-
-        for entry in imported {
-            let kind = await ServerDiscovery.detectKind(
+        let built = await ProvidersJSONImporter.buildProviders(from: imported) { entry in
+            await ServerDiscovery.detectKindDetailed(
                 base: entry.baseURL,
                 token: entry.apiKey,
                 timeout: 3
             )
-            let name = uniqueImportName(kind: kind, baseURL: entry.baseURL, used: &usedNames)
-            let id = UUID().uuidString
-            if kind != .unknown { newKinds[id] = kind }
-
-            var manualModels: [String] = []
-            var overrides: [String: String] = [:]
-            for model in entry.models {
-                manualModels.append(model.id)
-                if let context = model.contextTokens, !context.isEmpty {
-                    overrides[model.id] = context
-                }
-            }
-
-            providers.append(ProviderConfiguration(
-                id: id,
-                name: name,
-                baseURL: entry.baseURL,
-                apiKey: entry.apiKey,
-                timeoutMs: entry.timeoutMs,
-                defaultContextTokens: entry.defaultContextTokens,
-                manualModels: manualModels,
-                modelOverrides: overrides
-            ))
         }
 
-        kindCache.merge(newKinds) { _, new in new }
+        kindCache.merge(built.kinds) { _, new in new }
         let config = ModelSwitchConfig(
             version: 1,
-            providers: providers.sorted {
+            providers: built.providers.sorted {
                 $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             },
             path: paths.appConfigURL
         )
         try config.save()
         return config
-    }
-
-    private func uniqueImportName(
-        kind: ServerKind,
-        baseURL: String,
-        used: inout Set<String>
-    ) -> String {
-        var name: String
-        if kind != .unknown && !used.contains(kind.rawValue) {
-            name = kind.rawValue
-        } else {
-            name = baseURL
-            if let url = URL(string: baseURL) {
-                let host = url.host ?? baseURL
-                name = url.port.map { "\(host):\($0)" } ?? host
-            }
-            if used.contains(name) {
-                var suffix = 2
-                while used.contains("\(name)-\(suffix)") { suffix += 1 }
-                name = "\(name)-\(suffix)"
-            }
-        }
-        used.insert(name)
-        return name
     }
 
     private func mergedModels(

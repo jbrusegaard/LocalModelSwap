@@ -42,14 +42,14 @@ public struct OMLXAPI: ModelServerAPI {
     }
 
     public func load(_ id: String) async throws {
-        let response = try await client.post("/v1/models/\(Self.pathEscaped(id))/load", json: nil, timeout: 1800)
+        let response = try await client.post("/v1/models/\(PathSegment.encode(id))/load", json: nil, timeout: 1800)
         guard response.status == 200 else {
             throw APIError.from(status: response.status, data: response.body)
         }
     }
 
     public func unload(_ id: String) async throws {
-        let response = try await client.post("/v1/models/\(Self.pathEscaped(id))/unload", json: nil, timeout: 1800)
+        let response = try await client.post("/v1/models/\(PathSegment.encode(id))/unload", json: nil, timeout: 1800)
         switch response.status {
         case 200, 202:
             return
@@ -63,11 +63,5 @@ public struct OMLXAPI: ModelServerAPI {
     public func health() async throws -> ServerHealth {
         let response = try await client.get("/health", timeout: 8)
         return ServerDiscovery.parseHealth(response)
-    }
-
-    /// Percent-escape a whole model id for a path segment. `/` is NOT allowed
-    /// unescaped here even though it is in `urlPathAllowed`.
-    static func pathEscaped(_ id: String) -> String {
-        PathSegment.encode(id)
     }
 }

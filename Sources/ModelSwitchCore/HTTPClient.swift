@@ -19,8 +19,9 @@ public struct HTTPResponse: Sendable, Equatable {
 }
 
 /// HTTP client for one provider base. Auth is only `Authorization: Bearer`
-/// (modelswitch never sends `x-api-key`), responses are capped at 1 MiB, and
-/// load calls use a per-request 30-minute timeout.
+/// (modelswitch never sends `x-api-key`), responses are capped at
+/// `maxResponseBytes` (default 1 MiB), and load calls use a per-request
+/// 30-minute timeout.
 public final class HTTPClient: @unchecked Sendable {
     public let base: String
     public let token: String

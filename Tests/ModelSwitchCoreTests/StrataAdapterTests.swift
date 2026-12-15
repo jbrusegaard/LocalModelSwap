@@ -59,6 +59,19 @@ final class StrataAdapterTests: XCTestCase {
         XCTAssertEqual(MockTransport.shared.requests.compactMap { $0.url?.path }, ["/v1/status"])
     }
 
+    @MainActor
+    func testUnloadForeignIdThrowsGuardBeforePOST() async throws {
+        let api = strataClient { _ in (200, self.statusBody(model: "strata-model-a", loaded: true)) }
+        do {
+            try await api.unload("other")
+            XCTFail("expected guard error")
+        } catch let error as APIError {
+            XCTAssertTrue(error.message.contains("llama-swap"))
+            XCTAssertTrue(error.message.contains("strata-model-a"))
+        }
+        XCTAssertEqual(MockTransport.shared.requests.compactMap { $0.url?.path }, ["/v1/status"])
+    }
+
     func testLoadSendsModelAndRejectsBadStatus() async throws {
         let api = strataClient { request in
             if request.url?.path == "/v1/status" {

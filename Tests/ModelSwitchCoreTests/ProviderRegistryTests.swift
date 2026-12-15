@@ -150,6 +150,46 @@ final class ProvidersJSONImporterTests: XCTestCase {
         try dir.writeProvidersJSON(#"{"version":1,"providers":{}}"#)
         XCTAssertEqual(try ProvidersJSONImporter.read(from: dir.paths.providersURL), [])
     }
+
+    func testBuildProvidersCachesContentKindsOnlyAndNamesHintFallbacksByHost() async {
+        let hinted = ImportedProvider(
+            baseURL: "http://127.0.0.1:8080",
+            apiKey: "hinted-key",
+            timeoutMs: "600000",
+            defaultContextTokens: "262144",
+            models: [
+                ImportedModel(id: "manual-a", contextTokens: "962000"),
+                ImportedModel(id: "manual-b", contextTokens: nil),
+            ],
+            sourceNames: ["down-server"]
+        )
+        let detected = ImportedProvider(
+            baseURL: "http://127.0.0.1:9999",
+            apiKey: "detected-key",
+            timeoutMs: "600000",
+            defaultContextTokens: "262144",
+            models: [],
+            sourceNames: ["up-server"]
+        )
+        let built = await ProvidersJSONImporter.buildProviders(from: [hinted, detected]) { entry in
+            if entry.baseURL.contains("8080") {
+                return (kind: .strata, usedPortHint: true)
+            }
+            return (kind: .omlx, usedPortHint: false)
+        }
+
+        XCTAssertEqual(built.providers.count, 2)
+        guard let hintedProvider = built.providers.first(where: { $0.baseURL == hinted.baseURL }),
+              let detectedProvider = built.providers.first(where: { $0.baseURL == detected.baseURL }) else {
+            return XCTFail("missing built providers")
+        }
+        XCTAssertEqual(hintedProvider.name, "127.0.0.1:8080")
+        XCTAssertNil(built.kinds[hintedProvider.id], "port-hint guesses must not be cached")
+        XCTAssertEqual(hintedProvider.manualModels, ["manual-a", "manual-b"])
+        XCTAssertEqual(hintedProvider.modelOverrides, ["manual-a": "962000"])
+        XCTAssertEqual(detectedProvider.name, "omlx")
+        XCTAssertEqual(built.kinds[detectedProvider.id], .omlx)
+    }
 }
 
 final class SettingsMappingTests: XCTestCase {

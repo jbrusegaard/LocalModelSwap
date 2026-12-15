@@ -146,6 +146,33 @@ final class LMStudioAdapterTests: XCTestCase {
         XCTAssertEqual(kind, .lmstudio)
     }
 
+    func testDetectKindFindsLargeLMStudioCatalog() async {
+        let filler = String(repeating: "x", count: 40_000)
+        let rows = (0..<40).map { i in
+            #"{"id":"pub/model-\#(i)","type":"llm","state":"not-loaded","notes":"\#(filler)"}"#
+        }
+        let body = Data(#"{"object":"list","data":[\#(rows.joined(separator: ","))]}"#.utf8)
+        XCTAssertGreaterThan(body.count, 1_048_576)
+        MockTransport.shared.set { request in
+            request.url?.path == "/api/v0/models" ? (200, body) : (404, Data())
+        }
+        let kind = await ServerDiscovery.detectKind(
+            base: "http://test:9999", token: "", session: MockTransport.shared.session
+        )
+        XCTAssertEqual(kind, .lmstudio)
+    }
+
+    func testDetectKindFindsEmptyLMStudioCatalog() async {
+        let empty = Data(#"{"object":"list","data":[]}"#.utf8)
+        MockTransport.shared.set { request in
+            request.url?.path == "/api/v0/models" ? (200, empty) : (404, Data())
+        }
+        let kind = await ServerDiscovery.detectKind(
+            base: "http://test:9999", token: "", session: MockTransport.shared.session
+        )
+        XCTAssertEqual(kind, .lmstudio)
+    }
+
     func testDetectKindPortHint() async {
         MockTransport.shared.set { _ in (404, Data()) }
         let kind = await ServerDiscovery.detectKind(

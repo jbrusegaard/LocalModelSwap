@@ -1,8 +1,9 @@
 import Foundation
 
-/// Canned providers/settings and fake sushi/oMLX APIs. Fixture mode runs the
-/// exact same engine and settings writer against a separate directory, so the
-/// real `~/.claude` and `~/.model-switch.json` are never touched.
+/// Canned providers/settings and fake sushi/oMLX/LM Studio/Strata APIs.
+/// Fixture mode runs the exact same engine and settings writer against a
+/// separate directory, so the real `~/.claude` and `~/.model-switch.json` are
+/// never touched.
 public enum Fixtures {
     public static let sushiModelID = "beamster/DeepSeek-V4.1-Flash-1017-Sushi-STQ-1.75bpw"
     public static let sushiSecondModelID = "beamster/GLM-5.3-Flash-Sushi-2.4bpw"

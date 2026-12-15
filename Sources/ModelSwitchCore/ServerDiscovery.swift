@@ -1,6 +1,11 @@
 import Foundation
 
 public enum ServerDiscovery {
+    /// LM Studio's `/api/v0/models` is the whole catalog with verbose per-model
+    /// metadata; 1 MiB would truncate large libraries into a permanently
+    /// undiagnosable parse failure. Detection and the adapter share the cap.
+    private static let lmStudioCatalogBytes = 16_777_216
+
     /// Identifies the server the way modelswitch's `DetectKind` does: health
     /// payload, then the status tables, then each engine's content signature,
     /// then port hints.
@@ -24,7 +29,10 @@ public enum ServerDiscovery {
         timeout: TimeInterval = 4,
         session: URLSession? = nil
     ) async -> (kind: ServerKind, usedPortHint: Bool) {
-        let client = HTTPClient(base: base, token: token, session: session)
+        let client = HTTPClient(
+            base: base, token: token, session: session,
+            maxResponseBytes: Self.lmStudioCatalogBytes
+        )
 
         if let response = try? await client.get("/health", timeout: timeout),
            let root = response.object,
@@ -48,8 +56,7 @@ public enum ServerDiscovery {
            response.status == 200,
            response.object?["object"]?.stringValue == "list",
            let rows = response.object?["data"]?.arrayValues,
-           let first = rows.first,
-           first["state"]?.stringValue != nil {
+           rows.isEmpty || rows.first?["state"]?.stringValue != nil {
             return (.lmstudio, false)
         }
 
@@ -81,12 +88,9 @@ public enum ServerDiscovery {
     }
 
     public static func makeAPI(base: String, token: String, kind: ServerKind) -> any ModelServerAPI {
-        // LM Studio's /api/v0/models is the whole catalog with verbose
-        // per-model metadata; 1 MiB would truncate large libraries into a
-        // permanently undiagnosable parse failure.
         let client = HTTPClient(
             base: base, token: token,
-            maxResponseBytes: kind == .lmstudio ? 16_777_216 : 1_048_576
+            maxResponseBytes: kind == .lmstudio ? Self.lmStudioCatalogBytes : 1_048_576
         )
         switch kind {
         case .sushi:
