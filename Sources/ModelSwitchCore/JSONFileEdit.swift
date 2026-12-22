@@ -22,8 +22,42 @@ public struct JSONFileEdit: Sendable {
         now: Date = Date(),
         transform: (JSONValue) throws -> JSONValue
     ) throws -> URL {
+        try prepare(url, now: now, transform: transform).commit()
+    }
+
+    /// Reads and transforms a file without touching the disk. Call `commit()`
+    /// on the returned edit to create the backup and atomically write the
+    /// result. Preparing every file in a multi-file adapter before committing
+    /// any of them keeps a parse/transform refusal from leaving a partial write.
+    public func prepare(
+        _ url: URL,
+        now: Date = Date(),
+        transform: (JSONValue) throws -> JSONValue
+    ) throws -> PreparedEdit {
         do {
-            return try rewrite(url, now: now, transform: transform)
+            let originalData: Data
+            let fileMode: Int
+            if FileManager.default.fileExists(atPath: url.path) {
+                originalData = try AtomicFile.read(url)
+                fileMode = AtomicFile.mode(of: url) ?? 0o644
+            } else {
+                originalData = Data("{}".utf8)
+                fileMode = 0o644
+            }
+
+            let original = try JSONValue.parse(originalData)
+            let rewritten = try transform(original)
+            var output = try rewritten.serializedData(pretty: true, sortedKeys: false)
+            output.append(0x0A)
+
+            return PreparedEdit(
+                url: url,
+                originalData: originalData,
+                outputData: output,
+                fileMode: fileMode,
+                backupsDir: backupsDir,
+                now: now
+            )
         } catch let error as JSONParseError {
             throw AgentFileError.decodeFailure(url, error)
         } catch let failure as FileFailure {
@@ -31,40 +65,41 @@ public struct JSONFileEdit: Sendable {
         }
     }
 
-    private func rewrite(
-        _ url: URL,
-        now: Date,
-        transform: (JSONValue) throws -> JSONValue
-    ) throws -> URL {
+    /// A fully parsed and transformed edit waiting to be committed. Committing
+    /// creates the backup directory, writes the original bytes to the backup,
+    /// atomically replaces the target, and prunes old backups.
+    public struct PreparedEdit: Sendable {
+        let url: URL
         let originalData: Data
+        let outputData: Data
         let fileMode: Int
-        if FileManager.default.fileExists(atPath: url.path) {
-            originalData = try AtomicFile.read(url)
-            fileMode = AtomicFile.mode(of: url) ?? 0o644
-        } else {
-            originalData = Data("{}".utf8)
-            fileMode = 0o644
+        let backupsDir: URL
+        let now: Date
+
+        @discardableResult
+        public func commit() throws -> URL {
+            do {
+                try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+            } catch {
+                throw APIError.decoding(
+                    FileFailure.createDirectoryFailed(backupsDir.path).localizedDescription
+                )
+            }
+
+            let stamp = JSONFileEdit.timestampFormatter.string(from: now)
+            let backup = backupsDir.appendingPathComponent("\(url.lastPathComponent).\(stamp).bak")
+            do {
+                try AtomicFile.write(originalData, to: backup, mode: fileMode)
+                try AtomicFile.write(outputData, to: url, mode: fileMode)
+            } catch let failure as FileFailure {
+                throw APIError.decoding(failure.localizedDescription)
+            } catch {
+                throw APIError.decoding(error.localizedDescription)
+            }
+
+            JSONFileEdit.pruneBackups(in: backupsDir, file: url.lastPathComponent, keep: 20)
+            return backup
         }
-
-        let original = try JSONValue.parse(originalData)
-        let rewritten = try transform(original)
-
-        do {
-            try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
-        } catch {
-            throw FileFailure.createDirectoryFailed(backupsDir.path)
-        }
-
-        let stamp = Self.timestampFormatter.string(from: now)
-        let backup = backupsDir.appendingPathComponent("\(url.lastPathComponent).\(stamp).bak")
-        try AtomicFile.write(originalData, to: backup, mode: fileMode)
-
-        var output = try rewritten.serializedData(pretty: true, sortedKeys: false)
-        output.append(0x0A)
-        try AtomicFile.write(output, to: url, mode: fileMode)
-
-        Self.pruneBackups(in: backupsDir, file: url.lastPathComponent, keep: 20)
-        return backup
     }
 
     public static func pruneBackups(in directory: URL, file: String, keep: Int) {

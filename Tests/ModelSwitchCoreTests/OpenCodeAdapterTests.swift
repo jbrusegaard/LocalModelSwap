@@ -62,6 +62,25 @@ final class OpenCodeAdapterTests: XCTestCase {
         XCTAssertEqual(root["model"]?.stringValue, "localswap-sushi/\(modelID)")
     }
 
+    func testJSONCWinsWhenBothConfigFilesExist() throws {
+        let json = configDir.appendingPathComponent("opencode.json")
+        let jsonc = configDir.appendingPathComponent("opencode.jsonc")
+        let plainOriginal = """
+        { "theme": "plain", "model": "old/plain" }
+        """
+        try writeTextFile(plainOriginal, to: json)
+        try writeTextFile("{ \"theme\": \"matrix\" }", to: jsonc)
+
+        let result = try adapter().apply(request())
+
+        XCTAssertEqual(result.writtenFiles, [jsonc])
+        XCTAssertEqual(try readTextFile(at: json), plainOriginal)
+        let root = try readJSONFile(at: jsonc)
+        XCTAssertEqual(root["theme"]?.stringValue, "matrix")
+        XCTAssertEqual(root["model"]?.stringValue, "localswap-sushi/\(modelID)")
+        XCTAssertEqual(adapter().snapshot()?.model, modelID)
+    }
+
     // MARK: Preservation + upsert semantics
 
     func testPreservesOtherProvidersAndModelFields() throws {

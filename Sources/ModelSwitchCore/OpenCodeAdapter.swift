@@ -1,8 +1,9 @@
 import Foundation
 
 /// Locations of OpenCode's global config. Default global file:
-/// `~/.config/opencode/opencode.json` (`XDG_CONFIG_HOME` respected); the
-/// `.jsonc` variant is honored when it is the file that exists. A
+/// `~/.config/opencode/opencode.json` (`XDG_CONFIG_HOME` respected); when the
+/// `.jsonc` variant exists it takes precedence, matching OpenCode's own load
+/// order (`.json` is loaded first, then `.jsonc` overrides it). A
 /// user-provided `configURL` override takes precedence.
 public struct OpenCodePaths: Sendable, Equatable {
     public var configDir: URL
@@ -27,15 +28,15 @@ public struct OpenCodePaths: Sendable, Equatable {
 
     public static func `default`() -> OpenCodePaths { OpenCodePaths() }
 
-    /// Resolve at call time: explicit override → existing `.json` → existing
-    /// `.jsonc` → create `.json`.
+    /// Resolve at call time: explicit override → existing `.jsonc` → existing
+    /// `.json` → create `.json`.
     public func resolvedConfigURL() -> URL {
         if let explicitConfigURL { return explicitConfigURL }
         let fileManager = FileManager.default
         let plain = configDir.appendingPathComponent("opencode.json")
-        if fileManager.fileExists(atPath: plain.path) { return plain }
         let jsonc = configDir.appendingPathComponent("opencode.jsonc")
         if fileManager.fileExists(atPath: jsonc.path) { return jsonc }
+        if fileManager.fileExists(atPath: plain.path) { return plain }
         return plain
     }
 

@@ -111,6 +111,13 @@ public struct ProviderConfiguration: Identifiable, Codable, Equatable, Sendable 
             return "Another provider already uses that name"
         }
 
+        let agentProviderID = AgentProviderID.id(for: self)
+        if existingProviders.contains(where: {
+            $0.id != id && AgentProviderID.id(for: $0) == agentProviderID
+        }) {
+            return "Another provider produces the same agent provider id (\(agentProviderID)); rename it"
+        }
+
         let base = normalizedBaseURL
         if !(base.hasPrefix("http://") || base.hasPrefix("https://")) {
             return "Base URL must start with http:// or https://"

@@ -63,6 +63,30 @@ final class ModelSwitchConfigTests: XCTestCase {
         XCTAssertNotNil(invalid.validationProblem(existingProviders: []))
     }
 
+    func testValidationRejectsCollidingAgentProviderIDs() {
+        let spaced = TestConfig.provider(
+            id: "1", name: "work laptop", baseURL: "http://127.0.0.1:1111"
+        )
+        let hyphen = TestConfig.provider(
+            id: "2", name: "work-laptop", baseURL: "http://127.0.0.1:2222"
+        )
+        let other = TestConfig.provider(
+            id: "3", name: "studio", baseURL: "http://127.0.0.1:3333"
+        )
+        let expected = "Another provider produces the same agent provider id "
+            + "(localswap-work-laptop); rename it"
+
+        XCTAssertEqual(
+            hyphen.validationProblem(existingProviders: [spaced, hyphen]),
+            expected
+        )
+        XCTAssertEqual(
+            spaced.validationProblem(existingProviders: [spaced, hyphen]),
+            expected
+        )
+        XCTAssertNil(other.validationProblem(existingProviders: [spaced, hyphen, other]))
+    }
+
     func testUpsertAndRemove() {
         var config = ModelSwitchConfig(
             providers: [

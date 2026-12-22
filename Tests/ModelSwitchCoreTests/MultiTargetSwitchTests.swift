@@ -124,6 +124,37 @@ final class MultiTargetSwitchTests: XCTestCase {
         )
     }
 
+    func testPiSettingsRefusalDoesNotWriteModelsJSON() async throws {
+        let modelsURL = piDir.appendingPathComponent("models.json")
+        let settingsURL = piDir.appendingPathComponent("settings.json")
+        let modelsOriginal = """
+        { "providers": { "user": { "baseUrl": "http://example.invalid/v1" } } }
+        """
+        let brokenSettings = """
+        { // themed
+          "theme": "dark"
+        }
+        """
+        try writeTextFile(modelsOriginal, to: modelsURL)
+        try writeTextFile(brokenSettings, to: settingsURL)
+        let (request, _) = makeRequest(targets: allTargets())
+
+        let outcome = await SwitchEngine().run(request) { _ in }
+        guard case .failed(let failure) = outcome else {
+            return XCTFail("expected failure, got \(outcome)")
+        }
+        XCTAssertTrue(failure.message.contains("Pi"))
+        XCTAssertTrue(failure.message.contains("settings.json"))
+        XCTAssertTrue(failure.message.contains("not plain JSON"))
+        // Claude wrote before Pi; OpenCode was attempted after. Pi wrote neither file.
+        XCTAssertEqual(failure.results.map(\.target), [.claude, .opencode])
+        XCTAssertEqual(try readTextFile(at: modelsURL), modelsOriginal)
+        XCTAssertEqual(try readTextFile(at: settingsURL), brokenSettings)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: piDir.appendingPathComponent("backups").path)
+        )
+    }
+
     func testDisabledTargetFilesAreNeverTouched() async throws {
         var targets = allTargets()
         targets[.pi]?.enabled = false

@@ -81,9 +81,9 @@ public struct PiAdapter: AgentConfigWriter {
         let context = request.effectiveContextValue
         let edit = JSONFileEdit(backupsDir: paths.backupsDir)
 
-        var written: [URL] = []
-        var backups: [URL] = []
-        backups.append(try edit.edit(paths.modelsURL) { root in
+        // Parse and transform both files before writing either, so a refusal
+        // on settings.json never leaves models.json partially updated.
+        let modelsEdit = try edit.prepare(paths.modelsURL) { root in
             try Self.mergedModelsConfig(
                 root,
                 toolID: toolID,
@@ -93,12 +93,27 @@ public struct PiAdapter: AgentConfigWriter {
                 modelID: request.modelID,
                 context: context
             )
-        })
-        written.append(paths.modelsURL)
-        backups.append(try edit.edit(paths.settingsURL) { root in
+        }
+        let settingsEdit = try edit.prepare(paths.settingsURL) { root in
             try Self.mergedSettings(root, toolID: toolID, modelID: request.modelID)
-        })
-        written.append(paths.settingsURL)
+        }
+
+        var written: [URL] = []
+        var backups: [URL] = []
+        let modelsBackup = try modelsEdit.commit()
+        written.append(paths.modelsURL)
+        backups.append(modelsBackup)
+        do {
+            let settingsBackup = try settingsEdit.commit()
+            written.append(paths.settingsURL)
+            backups.append(settingsBackup)
+        } catch {
+            let reason = (error as? APIError)?.message ?? error.localizedDescription
+            throw APIError.decoding(
+                "Wrote \(paths.modelsURL.path) (backup \(modelsBackup.path)), "
+                    + "but updating \(paths.settingsURL.path) failed: \(reason)"
+            )
+        }
 
         return AgentApplyResult(
             target: .pi,

@@ -181,9 +181,10 @@ final class PiAdapterTests: XCTestCase {
         )
     }
 
-    func testBrokenSettingsJSONNamesSettingsFileAfterModelsWritten() throws {
-        // models.json is fine, so it lands first; settings.json has comments
-        // and must be the file the error names (proven by the backup count).
+    func testBrokenSettingsJSONRefusesWithoutWritingModels() throws {
+        // Both files are parsed/transformed before either is written, so a
+        // commented settings.json must not leave a models.json partial write.
+        let modelsURL = agentDir.appendingPathComponent("models.json")
         let settingsURL = agentDir.appendingPathComponent("settings.json")
         let broken = """
         { // themed
@@ -199,9 +200,11 @@ final class PiAdapterTests: XCTestCase {
             XCTAssertTrue(message.contains("settings.json"))
             XCTAssertTrue(message.contains("not plain JSON"))
         }
-        let models = try readJSONFile(at: agentDir.appendingPathComponent("models.json"))
-        XCTAssertNotNil(models["providers"]?["localswap-sushi"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: modelsURL.path))
         XCTAssertEqual(try readTextFile(at: settingsURL), broken)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: agentDir.appendingPathComponent("backups").path)
+        )
     }
 
     // MARK: Snapshot / install
