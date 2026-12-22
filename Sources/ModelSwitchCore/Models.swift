@@ -3,12 +3,16 @@ import Foundation
 public enum ServerKind: String, Sendable, Equatable, CaseIterable {
     case sushi
     case omlx
+    case lmstudio
+    case strata
     case unknown
 
     public var label: String {
         switch self {
         case .sushi: return "sushi"
         case .omlx: return "oMLX"
+        case .lmstudio: return "LM Studio"
+        case .strata: return "Strata"
         case .unknown: return "unknown"
         }
     }
@@ -98,6 +102,13 @@ public protocol ModelServerAPI: Sendable {
     func load(_ id: String) async throws
     func unload(_ id: String) async throws
     func health() async throws -> ServerHealth
+    /// Extra sentence appended to a "model not found" switch/unload failure,
+    /// when this server's nature explains the miss (see StrataAPI).
+    func resolveHint() async -> String?
+}
+
+public extension ModelServerAPI {
+    func resolveHint() async -> String? { nil }
 }
 
 public struct InferenceServer: Identifiable, Sendable {

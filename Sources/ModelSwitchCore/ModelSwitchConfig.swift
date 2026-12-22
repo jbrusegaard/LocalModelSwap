@@ -323,6 +323,74 @@ public enum ProvidersJSONImporter {
         return providers
     }
 
+    /// Builds providers from imported entries. `detect` supplies each server's
+    /// kind; the returned `kinds` is what the caller may cache. A port-only
+    /// guess still picks the adapter for this launch, but is neither cached nor
+    /// used to name the provider (same rule as `ServerDiscovery.servers`).
+    public static func buildProviders(
+        from imported: [ImportedProvider],
+        detect: (ImportedProvider) async -> (kind: ServerKind, usedPortHint: Bool)
+    ) async -> (providers: [ProviderConfiguration], kinds: [String: ServerKind]) {
+        var providers: [ProviderConfiguration] = []
+        var usedNames = Set<String>()
+        var kinds: [String: ServerKind] = [:]
+
+        for entry in imported {
+            let detail = await detect(entry)
+            let kind = detail.kind
+            let nameKind = detail.usedPortHint ? ServerKind.unknown : kind
+            let name = uniqueImportName(kind: nameKind, baseURL: entry.baseURL, used: &usedNames)
+            let id = UUID().uuidString
+            if kind != .unknown && !detail.usedPortHint { kinds[id] = kind }
+
+            var manualModels: [String] = []
+            var overrides: [String: String] = [:]
+            for model in entry.models {
+                manualModels.append(model.id)
+                if let context = model.contextTokens, !context.isEmpty {
+                    overrides[model.id] = context
+                }
+            }
+
+            providers.append(ProviderConfiguration(
+                id: id,
+                name: name,
+                baseURL: entry.baseURL,
+                apiKey: entry.apiKey,
+                timeoutMs: entry.timeoutMs,
+                defaultContextTokens: entry.defaultContextTokens,
+                manualModels: manualModels,
+                modelOverrides: overrides
+            ))
+        }
+
+        return (providers: providers, kinds: kinds)
+    }
+
+    private static func uniqueImportName(
+        kind: ServerKind,
+        baseURL: String,
+        used: inout Set<String>
+    ) -> String {
+        var name: String
+        if kind != .unknown && !used.contains(kind.rawValue) {
+            name = kind.rawValue
+        } else {
+            name = baseURL
+            if let url = URL(string: baseURL) {
+                let host = url.host ?? baseURL
+                name = url.port.map { "\(host):\($0)" } ?? host
+            }
+            if used.contains(name) {
+                var suffix = 2
+                while used.contains("\(name)-\(suffix)") { suffix += 1 }
+                name = "\(name)-\(suffix)"
+            }
+        }
+        used.insert(name)
+        return name
+    }
+
     private static func normalize(_ value: String) -> String {
         var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }

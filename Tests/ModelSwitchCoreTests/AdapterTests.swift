@@ -175,6 +175,40 @@ final class AdapterTests: XCTestCase {
         let long = APIError.from(status: 500, data: Data(String(repeating: "x", count: 300).utf8)).message
         XCTAssertEqual(long.count, 241)
     }
+
+    func testHTTPClientTruncatesAndFlagsOverCap() async throws {
+        MockTransport.shared.set { _ in (200, Data(repeating: 0x41, count: 300_000)) }
+        let client = HTTPClient(
+            base: "http://test:12345", token: "",
+            session: MockTransport.shared.session, maxResponseBytes: 1000
+        )
+        let response = try await client.get("/v1/models")
+        XCTAssertEqual(response.body.count, 1000)
+        XCTAssertTrue(response.truncated)
+
+        MockTransport.shared.reset()
+        MockTransport.shared.set { _ in (200, Data(repeating: 0x41, count: 10)) }
+        let small = try await client.get("/v1/models")
+        XCTAssertFalse(small.truncated)
+    }
+
+    func testUnknownMakeAPIReasonNamesAllFourEnginesAndKey() {
+        let api = ServerDiscovery.makeAPI(base: "http://host:9999", token: "", kind: .unknown)
+        guard let unreachable = api as? UnreachableAPI else {
+            return XCTFail("expected UnreachableAPI")
+        }
+        XCTAssertTrue(unreachable.reason.contains("sushi"), unreachable.reason)
+        XCTAssertTrue(unreachable.reason.contains("oMLX"), unreachable.reason)
+        XCTAssertTrue(unreachable.reason.contains("LM Studio"), unreachable.reason)
+        XCTAssertTrue(unreachable.reason.contains("Strata"), unreachable.reason)
+        XCTAssertTrue(unreachable.reason.lowercased().contains("api key"), unreachable.reason)
+    }
+
+    func testPathSegmentEncodeKeepsOneSegment() {
+        XCTAssertEqual(PathSegment.encode("beamster/GLM-5.3~2.4bpw"), "beamster%2FGLM-5.3~2.4bpw")
+        XCTAssertEqual(PathSegment.encode("qwen 3 space"), "qwen%203%20space")
+        XCTAssertEqual(PathSegment.encode("plain-id._-"), "plain-id._-")
+    }
 }
 
 enum MockData {

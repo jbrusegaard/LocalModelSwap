@@ -100,6 +100,19 @@ final class UnloadTests: XCTestCase {
         XCTAssertEqual(api.calls, [])
     }
 
+    func testUnloadNotFoundAppendsServerHint() async throws {
+        let api = HintedUnloadAPI()
+        let outcome = await SwitchEngine().unload(
+            server: makeServer(api: api), modelID: "A", options: shortOptions()
+        ) { _ in }
+
+        guard case .failed(let message) = outcome else {
+            return XCTFail("expected failed, got \(outcome)")
+        }
+        XCTAssertTrue(message.contains("not found"), message)
+        XCTAssertTrue(message.contains("try llama-swap"), message)
+    }
+
     func testUnloadWaitTimeoutFails() async throws {
         MockTransport.shared.set { request in
             if request.httpMethod == "POST" {
@@ -185,4 +198,13 @@ final class UnloadTests: XCTestCase {
         XCTAssertFalse(message.contains("timed out"))
         XCTAssertEqual(api.calls, ["unload A"])
     }
+}
+
+fileprivate final class HintedUnloadAPI: ModelServerAPI, @unchecked Sendable {
+    let base = "http://hinted"
+    func fetchModels() async throws -> [ServerModel] { [] }
+    func load(_ id: String) async throws {}
+    func unload(_ id: String) async throws {}
+    func health() async throws -> ServerHealth { ServerHealth(up: true) }
+    func resolveHint() async -> String? { "try llama-swap" }
 }
